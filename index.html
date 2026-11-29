@@ -71,7 +71,20 @@
     <div class="tabs" role="tablist" id="tabs"></div>
     <div class="areas" id="areas" role="group" aria-label="Filtrar por área"></div>
     <button class="alert" id="alert"></button>
-    <div class="sheet-list" id="list"><div class="empty">Cargando…</div></div>
+    <div class="modebar">
+      <div class="seg mode" id="mode" role="group" aria-label="Vista">
+        <button type="button" data-mode="lista" aria-pressed="true">Lista</button>
+        <button type="button" data-mode="pvr" aria-pressed="false">Plan vs. real</button>
+      </div>
+      <button class="btn-main sm" id="x-new">+ Anotar lo que hice</button>
+    </div>
+    <div id="lista-wrap"><div class="sheet-list" id="list"><div class="empty">Cargando…</div></div></div>
+    <div id="pvr-wrap" hidden>
+      <div class="pvr-nav"><button id="pv-prev" aria-label="Día anterior">‹</button><b id="pv-day"></b><button id="pv-next" aria-label="Día siguiente">›</button></div>
+      <div class="pv-kpis" id="pv-kpis"></div>
+      <div class="pvr" id="pvr"></div>
+      <p class="note">Izquierda: lo que estaba planificado. Derecha: lo que realmente hicieron, con su horario. Tocá un bloque para corregirlo.</p>
+    </div>
     <p class="note" id="viewing"></p>
     <h2>Últimos 7 días</h2>
     <div class="hist" id="hist"><p class="note">Todavía no hay registros.</p></div>
@@ -139,10 +152,43 @@
     <div class="acts">
       <button class="b-ok" id="b-ok">Lo hice</button>
       <button class="b-no" id="b-no">No lo hice</button>
+      <button class="b-alt wide" id="b-alt">Hice otra cosa en ese horario</button>
+      <div class="wide" id="alt" hidden>
+        <label for="alt-what">¿Qué hiciste en lugar de eso?</label>
+        <input id="alt-what" maxlength="80" placeholder="Ej: Reunión con un cliente">
+        <div class="set two">
+          <div><label for="alt-from">Desde</label><input type="time" id="alt-from"></div>
+          <div><label for="alt-to">Hasta</label><input type="time" id="alt-to"></div>
+        </div>
+        <label>Área de lo que hiciste</label>
+        <div class="seg" id="alt-area"></div>
+        <button class="b-ok full" id="alt-save">Guardar</button>
+      </div>
       <button class="b-x" id="b-x">Borrar registro</button>
       <button class="b-x" id="b-c">Cerrar</button>
     </div>
   </div>
+</div>
+
+<!-- Hoja: anotar algo no planificado -->
+<div class="dlg" id="xdlg" role="dialog" aria-modal="true" aria-labelledby="x-t">
+  <form class="card" id="x-form">
+    <h4 id="x-t">Anotar lo que hice</h4>
+    <p>Algo que no estaba en el plan. Queda registrado en tu día.</p>
+    <label for="x-what">¿Qué hiciste?</label>
+    <input id="x-what" required maxlength="80" placeholder="Ej: Llamada con un distribuidor">
+    <div class="set two">
+      <div><label for="x-from">Desde</label><input type="time" id="x-from" required></div>
+      <div><label for="x-to">Hasta</label><input type="time" id="x-to" required></div>
+    </div>
+    <label>Área</label>
+    <div class="seg" id="x-area"></div>
+    <div class="acts">
+      <button type="submit" class="b-ok">Guardar</button>
+      <button type="button" class="b-x" id="x-cancel">Cancelar</button>
+      <button type="button" class="b-no wide" id="x-del" hidden>Borrar esta anotación</button>
+    </div>
+  </form>
 </div>
 
 <!-- Hoja: evento -->

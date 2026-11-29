@@ -2,7 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, collection, doc, onSnapshot, setDoc, getDoc, deleteDoc, query, where, writeBatch, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-const VERSION = "1.0";
+const VERSION = "1.1";
 const firebaseConfig = {
   apiKey: "AIzaSyDTyaDNQMKexP7Durqq46aAreKKZ0m8viU",
   authDomain: "mi-dia-e0fa8.firebaseapp.com",
@@ -47,11 +47,12 @@ let me = null, uid = null, viewing = "patricio", view = "hoy";
 let now = new Date(), today = ymd(now);
 let events = [], eventsReady = false;
 let days = {};
-let local = { patricio: { items: {} }, cynthia: { items: {} } };
+const emptyLocal = () => ({ patricio: { items: {}, extra: [] }, cynthia: { items: {}, extra: [] } });
+let local = emptyLocal();
 let daysReady = false;
 let settings = { patricio: { ...DEF_SET }, cynthia: { ...DEF_SET } };
 let vapidKey = null;
-let part = curPart().id, areaFilter = null, ownerFilter = "todos";
+let part = curPart().id, areaFilter = null, ownerFilter = "todos", mode = "lista", pvDate = null;
 let sel = null, editing = null, unsubs = [];
 const nowMin = () => now.getHours() * 60 + now.getMinutes();
 
@@ -68,10 +69,10 @@ function tasksFor(p, d = now) {
   return events.filter(e => e.kind !== "anual" && e.start && (e.owner === p || e.owner === "familia") && occurs(e, d))
     .sort((a, b) => a.start.localeCompare(b.start) || a.title.localeCompare(b.title));
 }
-const planOf = p => tasksFor(p).map(t => ({ k: t.id, t: t.title, s: t.start, a: t.area }));
+const planOf = p => tasksFor(p).map(t => ({ k: t.id, t: t.title, s: t.start, e: t.end || "", a: t.area }));
 const recFor = t => local[viewing].items[t.id];
 function state(t) {
-  const r = recFor(t); if (r) return r.status === "hecho" ? "done" : "no";
+  const r = recFor(t); if (r) return r.status === "hecho" ? "done" : r.status === "otro" ? "otro" : "no";
   return mins(t.start) <= nowMin() ? "due" : "todo";
 }
 
@@ -118,7 +119,7 @@ function start() {
   const ms = new Date(now.getFullYear(), now.getMonth(), 1), w = new Date(now); w.setDate(w.getDate() - 6);
   unsubs.push(onSnapshot(query(collection(db, "dias"), where("date", ">=", ymd(w < ms ? w : ms))), s => {
     days = {}; s.docs.forEach(d => { const x = d.data(); if (x && PEOPLE[x.person]) days[d.id] = x });
-    ["patricio", "cynthia"].forEach(p => { const d = days[today + "_" + p]; if (d && !pending[p]) local[p].items = clone(d.items) });
+    ["patricio", "cynthia"].forEach(p => { const d = days[today + "_" + p]; if (d && !pending[p]) { local[p].items = clone(d.items); local[p].extra = Array.isArray(d.extra) ? clone(d.extra) : [] } });
     if (!s.metadata.fromCache) { daysReady = true; syncPlan() }
     render();
   }, e => toast("No se pudieron leer los registros: " + e.code)));
@@ -130,7 +131,7 @@ let pending = {}, chain = Promise.resolve();
 function persist(p) {
   pending[p] = true;
   if (!daysReady) return;
-  const body = { date: today, person: p, planned: planOf(p), items: clone(local[p].items) };
+  const body = { date: today, person: p, planned: planOf(p), items: clone(local[p].items), extra: clone(local[p].extra || []) };
   chain = chain.then(() => setDoc(doc(db, "dias", today + "_" + p), body)).then(() => { pending[p] = false }).catch(e => { pending[p] = false; toast("No se pudo guardar: " + e.code) });
 }
 function syncPlan() {
@@ -144,6 +145,16 @@ function save(t, status, at) {
   render(); persist(me);
 }
 function removeRec(t) { delete local[me].items[t.id]; render(); persist(me) }
+function saveOther(t, did, from, to, area) {
+  if (viewing !== me) return toast("Solo podés marcar tu propia agenda.");
+  local[me].items[t.id] = { status: "otro", did, from, to, area, title: t.title, planned: t.start, savedAt: new Date().toISOString() };
+  render(); persist(me);
+}
+function saveExtra(x) {
+  const ex = (local[me].extra || []).filter(e => e.id !== x.id);
+  ex.push(x); ex.sort((a, b) => a.from.localeCompare(b.from)); local[me].extra = ex; render(); persist(me);
+}
+function removeExtra(id) { local[me].extra = (local[me].extra || []).filter(e => e.id !== id); render(); persist(me) }
 
 /* ---------- render: cabecera + hoy ---------- */
 function render() {
@@ -166,29 +177,88 @@ function renderHoy() {
   $("title").textContent = P.name + (part === curPart().id ? " · ahora" : "");
   $("tabs").innerHTML = PARTS.map(x => { const n = list.filter(t => partOf(t) === x.id); const d = n.filter(recFor).length; return `<button role="tab" data-part="${x.id}" aria-selected="${x.id === part}">${x.name}<small>${d}/${n.length}</small></button>` }).join("");
   $("areas").innerHTML = AREAS.map(a => { const all = list.filter(t => t.area === a.id); const d = all.filter(t => { const r = recFor(t); return r && r.status === "hecho" }).length; return `<button class="area" style="--ac:${a.c}" data-area="${a.id}" aria-pressed="${areaFilter === a.id}"><b>${a.name}</b><span>${d}<small>/${all.length} hoy</small></span></button>` }).join("");
+  document.querySelectorAll("#mode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === mode));
+  $("lista-wrap").hidden = mode !== "lista"; $("pvr-wrap").hidden = mode !== "pvr";
+  ["tabs", "areas"].forEach(id => $(id).hidden = mode !== "lista");
   if (!eventsReady) { $("list").innerHTML = '<div class="empty">Cargando…</div>'; return }
   if (!events.length) { $("list").innerHTML = `<div class="empty">Todavía no hay eventos.<br><button class="btn-main" id="seed">Cargar nuestra rutina actual</button></div>`; $("sub").textContent = "Calendario vacío"; renderHist(); return }
   const items = list.filter(t => partOf(t) === part && (!areaFilter || t.area === areaFilter));
+  const extras = (local[viewing].extra || []).filter(x => partOf({ start: x.from }) === part && (!areaFilter || x.area === areaFilter));
   const done = items.filter(recFor).length, pend = items.filter(t => state(t) === "due").length;
   $("prog").style.width = (items.length ? done / items.length * 100 : 0) + "%";
   $("sub").textContent = items.length ? `${done} de ${items.length} marcadas` + (pend ? ` · ${pend} esperando tu check` : "") : "Nada agendado en esta franja";
   const ro = viewing !== me;
-  $("list").innerHTML = items.length ? items.map(t => {
+  const rows = items.map(t => {
     const s = state(t), r = recFor(t), a = areaOf(t.area);
     let stamp = "";
     if (s === "done") { const late = mins(r.at) - mins(t.start); stamp = `<span class="stamp">${esc(r.at)}${late >= 15 ? " +" + late + "'" : ""}</span>` }
     else if (s === "no") stamp = '<span class="stamp">No</span>';
+    else if (s === "otro") stamp = `<span class="stamp">↺ ${esc(r.did)}</span>`;
     else if (s === "due") stamp = '<span class="stamp">¿Lo hiciste?</span>';
-    return `<div class="row ${s}${ro ? " ro" : ""}"><div class="t">${esc(t.start)}<small>${esc(t.end || "")}</small></div>
+    return { k: t.start, h: `<div class="row ${s}${ro ? " ro" : ""}"><div class="t">${esc(t.start)}<small>${esc(t.end || "")}</small></div>
     <button class="box" data-check="${esc(t.id)}" aria-label="Marcar ${esc(t.title)}"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
-    <button class="what" data-open="${esc(t.id)}"><b>${esc(t.title)}</b><span class="tag" style="--ac:${a.c}">${a.name}${t.owner === "familia" ? " · Los dos" : ""}</span></button>${stamp}</div>`
-  }).join("") : `<div class="empty">${areaFilter ? "Nada de esta área en la franja. Tocá el bloque otra vez para ver todo." : "Nada agendado en esta franja."}</div>`;
+    <button class="what" data-open="${esc(t.id)}"><b>${esc(t.title)}</b><span class="tag" style="--ac:${a.c}">${a.name}${t.owner === "familia" ? " · Los dos" : ""}</span></button>${stamp}</div>` };
+  }).concat(extras.map(x => {
+    const a = areaOf(x.area);
+    return { k: x.from, h: `<div class="row extra${ro ? " ro" : ""}"><div class="t">${esc(x.from)}<small>${esc(x.to)}</small></div><button class="box" data-xedit="${esc(x.id)}" aria-label="Editar ${esc(x.t)}">+</button><button class="what" data-xedit="${esc(x.id)}"><b>${esc(x.t)}</b><span class="tag" style="--ac:${a.c}">${a.name} · no planificado</span></button><span></span></div>` };
+  })).sort((p, q) => p.k.localeCompare(q.k));
+  $("list").innerHTML = rows.length ? rows.map(o => o.h).join("") : `<div class="empty">${areaFilter ? "Nada de esta área en la franja. Tocá el bloque otra vez para ver todo." : "Nada agendado en esta franja."}</div>`;
   const ci = PARTS.findIndex(x => x.id === curPart().id);
   const prev = list.filter(t => PARTS.findIndex(x => x.id === partOf(t)) < ci && !recFor(t));
   const al = $("alert");
   if (prev.length && part === curPart().id && !ro) { al.classList.add("on"); al.textContent = `Te quedaron ${prev.length} sin marcar de antes. ¿Las hiciste? Tocá para revisarlas.`; al.dataset.part = partOf(prev[0]) } else al.classList.remove("on");
   $("viewing").textContent = ro ? `Estás viendo la agenda de ${PEOPLE[viewing]}. Solo la puede marcar quien es dueño o dueña.` : "";
+  if (mode === "pvr") renderPvr();
   renderHist(); drawArc();
+}
+
+/* ---------- plan vs. real ---------- */
+function lanes(blocks) {
+  // reparte bloques superpuestos en columnas
+  blocks.sort((a, b) => a.s - b.s || b.e - a.e);
+  let cluster = [], cEnd = -1;
+  const flush = () => { const n = Math.max(1, ...cluster.map(b => b.lane + 1)); cluster.forEach(b => b.n = n); cluster = [] };
+  for (const b of blocks) {
+    if (b.s >= cEnd) { flush(); cEnd = -1 }
+    const used = new Set(cluster.filter(c => c.e > b.s).map(c => c.lane));
+    let l = 0; while (used.has(l)) l++;
+    b.lane = l; cluster.push(b); cEnd = Math.max(cEnd, b.e);
+  }
+  flush(); return blocks;
+}
+function renderPvr() {
+  const date = pvDate || today, x = dayData(viewing, date), dt = new Date(date + "T12:00:00");
+  const oldest = new Date(now); oldest.setDate(oldest.getDate() - 6);
+  $("pv-day").textContent = (date === today ? "Hoy · " : "") + DAYS[dt.getDay()] + " " + dt.getDate() + "/" + (dt.getMonth() + 1);
+  $("pv-next").disabled = date >= today; $("pv-prev").disabled = date <= ymd(oldest);
+  if (!x) { $("pvr").innerHTML = '<div class="empty">No hay registros de ese día.</div>'; $("pv-kpis").innerHTML = ""; return }
+  const it = x.items || {}, extra = x.extra || [];
+  const endOf = p => { const e = p.e || (events.find(v => v.id === p.k) || {}).end; return e && mins(e) > mins(p.s) ? mins(e) : mins(p.s) + 30 };
+  const plan = x.planned.map(p => { const r = it[p.k]; return { s: mins(p.s), e: endOf(p), t: p.t, a: p.a || "rutina", k: p.k, cls: !r ? (date === today && mins(p.s) > nowMin() ? "" : "miss") : r.status === "hecho" ? "done" : r.status === "otro" ? "otro miss" : "miss" } });
+  const real = [];
+  x.planned.forEach(p => {
+    const r = it[p.k]; if (!r) return;
+    if (r.status === "hecho" && r.at) { const d = endOf(p) - mins(p.s), st = mins(r.at); real.push({ s: st, e: st + d, t: p.t, a: p.a || "rutina", k: p.k, cls: "done", sub: "hecho " + r.at }) }
+    if (r.status === "otro" && r.from) real.push({ s: mins(r.from), e: Math.max(mins(r.to || r.from), mins(r.from) + 15), t: r.did, a: r.area || p.a || "rutina", k: p.k, cls: "otro", sub: "en vez de " + p.t });
+  });
+  extra.forEach(v => real.push({ s: mins(v.from), e: Math.max(mins(v.to), mins(v.from) + 15), t: v.t, a: v.area, x: v.id, cls: "real-extra", sub: "no planificado" }));
+  const planMin = plan.reduce((a, b) => a + b.e - b.s, 0);
+  const doneMin = plan.filter(b => b.cls === "done").reduce((a, b) => a + b.e - b.s, 0);
+  const otherMin = real.filter(b => b.cls !== "done").reduce((a, b) => a + b.e - b.s, 0);
+  const h = m => m >= 60 ? (Math.floor(m / 60) + "h" + (m % 60 ? " " + m % 60 + "'" : "")) : m + "'";
+  $("pv-kpis").innerHTML = `<div><b>${h(planMin)}</b><span>planificado</span></div><div><b>${planMin ? Math.round(doneMin / planMin * 100) : 0}%</b><span>del plan cumplido</span></div><div><b>${h(otherMin)}</b><span>en otras cosas</span></div>`;
+  const all = plan.concat(real);
+  const from = Math.min(5 * 60, ...all.map(b => Math.floor(b.s / 60) * 60)), to = Math.max(22 * 60, ...all.map(b => Math.ceil(b.e / 60) * 60));
+  const PX = 1.1, H = (to - from) * PX;
+  const place = (arr, side) => lanes(arr).map(b => {
+    const top = (b.s - from) * PX, ht = Math.max(22, (b.e - b.s) * PX - 2), w = 100 / b.n, a = areaOf(b.a);
+    const left = `calc(40px + ${side} * (100% - 40px)/2 + (100% - 40px)/2 * ${b.lane * w / 100} + 2px)`, width = `calc((100% - 40px)/2 * ${w / 100} - 4px)`;
+    const attr = b.x ? `data-xedit="${esc(b.x)}"` : `data-pv="${esc(b.k)}"`;
+    return `<button class="blk ${b.cls}" ${attr} style="--ac:${a.c};top:${top}px;height:${ht}px;left:${left};width:${width}"><b>${esc(b.t)}</b>${ht > 34 ? `<small>${esc(b.sub || (pad(Math.floor(b.s / 60)) + ":" + pad(b.s % 60)))}</small>` : ""}</button>`;
+  }).join("");
+  let hours = ""; for (let m = from; m <= to; m += 60) hours += `<div class="hr" style="top:${(m - from) * PX}px">${pad(m / 60)}</div>`;
+  const nowLine = date === today && nowMin() >= from && nowMin() <= to ? `<div class="now" style="top:${(nowMin() - from) * PX}px"></div>` : "";
+  $("pvr").innerHTML = `<div class="hd"><span></span><span>Planificado</span><span>Lo que hice</span></div><div class="body" style="height:${H + 8}px"><div class="mid"></div>${hours}${nowLine}${place(plan, 0)}${place(real, 1)}</div>`;
 }
 
 function drawArc() {
@@ -204,7 +274,7 @@ function drawArc() {
 }
 
 function dayData(p, d) {
-  if (d === today) return eventsReady ? { planned: planOf(p), items: local[p].items } : null;
+  if (d === today) return eventsReady ? { planned: planOf(p), items: local[p].items, extra: local[p].extra || [] } : null;
   const x = days[d + "_" + p]; return x && Array.isArray(x.planned) && x.planned.length ? x : null;
 }
 function renderHist() {
@@ -214,9 +284,9 @@ function renderHist() {
     const it = x.items || {}, rs = x.planned.map(p => ({ p, r: it[p.k] })), ok = rs.filter(o => o.r && o.r.status === "hecho").length;
     out.push(`<div class="day"><h3><span>${DAYS[dt.getDay()]} ${dt.getDate()}/${dt.getMonth() + 1}</span><span>${ok} de ${rs.length}</span></h3><ul>${rs.map(({ p, r }) => {
       const late = r && r.status === "hecho" && r.at ? mins(r.at) - mins(p.s) : 0;
-      const st = !r ? "sin marcar" : r.status === "hecho" ? "✓ " + esc(r.at) + (late >= 15 ? " (+" + late + "')" : "") : "✗ no";
+      const st = !r ? "sin marcar" : r.status === "hecho" ? "✓ " + esc(r.at) + (late >= 15 ? " (+" + late + "')" : "") : r.status === "otro" ? "↺ " + esc(r.did) + " " + esc(r.from || "") + "–" + esc(r.to || "") : "✗ no";
       return `<li><span>${esc(p.t)}</span><span class="${late >= 15 || !r ? "late" : ""}">${st} · plan ${esc(p.s)}</span></li>`
-    }).join("")}</ul></div>`);
+    }).join("")}${(x.extra || []).map(v => `<li><span>+ ${esc(v.t)}</span><span>no planificado · ${esc(v.from)}–${esc(v.to)}</span></li>`).join("")}</ul></div>`);
   }
   $("hist").innerHTML = out.length ? out.join("") : `<p class="note">Todavía no hay registros de ${PEOPLE[viewing]}.</p>`;
 }
@@ -431,11 +501,44 @@ function openSheet(t) {
   $("dlg-p").textContent = `Planeado ${t.start}${t.end ? "–" + t.end : ""}` + (r ? ` · ${r.status === "hecho" ? "hecho a las " + r.at : "marcado como no hecho"}` : "");
   $("dlg-time").value = r && r.at ? r.at : hm(new Date());
   $("b-x").style.display = r ? "" : "none";
+  const isOther = r && r.status === "otro";
+  $("alt").hidden = !isOther; $("b-alt").hidden = !!isOther;
+  $("alt-what").value = isOther ? r.did : ""; $("alt-from").value = isOther ? r.from : t.start; $("alt-to").value = isOther ? r.to : (t.end || "");
+  altArea = isOther ? r.area : t.area; segHTML("alt-area", AREAS.map(a => [a.id, a.name, a.c]), altArea);
   const q = [["Ahora", hm(new Date())], ["A la hora planeada", t.start], ["Hace 15 min", hm(new Date(Date.now() - 9e5))], ["Hace 30 min", hm(new Date(Date.now() - 18e5))]];
   $("quick").innerHTML = q.map(([l, v]) => `<button data-q="${v}">${l} · ${v}</button>`).join("");
   $("dlg").classList.add("on");
 }
 const closeSheet = () => { $("dlg").classList.remove("on"); sel = null };
+
+/* ---------- otra cosa / no planificado ---------- */
+let altArea = "rutina", xEditing = null, xArea = "trabajo";
+$("alt-area").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; altArea = b.dataset.v; segHTML("alt-area", AREAS.map(a => [a.id, a.name, a.c]), altArea) });
+function openExtra(x) {
+  if (viewing !== me) return toast("Solo podés anotar en tu propia agenda.");
+  xEditing = x || null; xArea = x ? x.area : "trabajo";
+  const n = new Date(), b = new Date(Date.now() - 36e5);
+  $("x-t").textContent = x ? "Editar lo que hiciste" : "Anotar lo que hice";
+  $("x-what").value = x ? x.t : ""; $("x-from").value = x ? x.from : hm(b); $("x-to").value = x ? x.to : hm(n);
+  $("x-del").hidden = !x; $("x-del").dataset.sure = ""; $("x-del").textContent = "Borrar esta anotación";
+  segHTML("x-area", AREAS.map(a => [a.id, a.name, a.c]), xArea); $("xdlg").classList.add("on");
+}
+$("x-area").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; xArea = b.dataset.v; segHTML("x-area", AREAS.map(a => [a.id, a.name, a.c]), xArea) });
+$("x-cancel").onclick = () => $("xdlg").classList.remove("on");
+$("xdlg").addEventListener("click", e => { if (e.target.id === "xdlg") $("xdlg").classList.remove("on") });
+$("x-form").addEventListener("submit", e => {
+  e.preventDefault();
+  const t = $("x-what").value.trim(), from = $("x-from").value, to = $("x-to").value;
+  if (!t || !from || !to) return toast("Completá qué hiciste y el horario.");
+  if (to <= from) return toast("La hora de fin tiene que ser después del inicio.");
+  saveExtra({ id: xEditing ? xEditing.id : "x" + Date.now().toString(36), t, from, to, area: xArea });
+  $("xdlg").classList.remove("on"); toast("Anotado.");
+});
+$("x-del").onclick = () => {
+  const b = $("x-del"); if (!xEditing) return;
+  if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tocá de nuevo para borrar"; return }
+  removeExtra(xEditing.id); $("xdlg").classList.remove("on"); toast("Borrado.");
+};
 
 /* ---------- interacción ---------- */
 const findTask = id => tasksFor(viewing).find(t => t.id === id);
@@ -447,7 +550,7 @@ function go(v) {
 }
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b || b.closest("#evdlg") || b.closest("#pick")) return;
-  if (b.dataset.check) { const t = findTask(b.dataset.check); if (!t) return; const r = recFor(t); if (viewing !== me) toast("Solo podés marcar tu propia agenda."); else if (r && r.status === "hecho") openSheet(t); else save(t, "hecho", hm(new Date())) }
+  if (b.dataset.check) { const t = findTask(b.dataset.check); if (!t) return; const r = recFor(t); if (viewing !== me) toast("Solo podés marcar tu propia agenda."); else if (r && r.status !== "no") openSheet(t); else save(t, "hecho", hm(new Date())) }
   else if (b.dataset.open) { const t = findTask(b.dataset.open); if (t) openSheet(t) }
   else if (b.dataset.part) { part = b.dataset.part; render() }
   else if (b.dataset.area) { areaFilter = areaFilter === b.dataset.area ? null : b.dataset.area; render() }
@@ -463,15 +566,22 @@ document.addEventListener("click", e => {
   else if (b.id === "b-no" && sel) { save(sel, "no", ""); closeSheet() }
   else if (b.id === "b-x" && sel) { removeRec(sel); closeSheet() }
   else if (b.id === "b-c") closeSheet();
+  else if (b.id === "b-alt") { $("alt").hidden = false; b.hidden = true; $("alt-what").focus() }
+  else if (b.id === "alt-save" && sel) { const w = $("alt-what").value.trim(), f = $("alt-from").value, t2 = $("alt-to").value; if (!w || !f || !t2) return toast("Completá qué hiciste y el horario."); if (t2 <= f) return toast("La hora de fin tiene que ser después del inicio."); saveOther(sel, w, f, t2, altArea); closeSheet() }
+  else if (b.dataset.mode) { mode = b.dataset.mode; render() }
+  else if (b.id === "x-new") openExtra(null);
+  else if (b.dataset.xedit) { const date = mode === "pvr" ? (pvDate || today) : today; if (date !== today) return toast("Solo se pueden editar las anotaciones de hoy."); const x = (local[viewing].extra || []).find(v => v.id === b.dataset.xedit); if (x) openExtra(x) }
+  else if (b.dataset.pv) { if ((pvDate || today) !== today) return toast("Solo se puede corregir el día de hoy."); const t = findTask(b.dataset.pv); if (t) openSheet(t) }
+  else if (b.id === "pv-prev" || b.id === "pv-next") { const d = new Date((pvDate || today) + "T12:00:00"); d.setDate(d.getDate() + (b.id === "pv-prev" ? -1 : 1)); pvDate = ymd(d) > today ? today : ymd(d); render() }
   else if (b.id === "toast-x") $("toast").classList.remove("on");
 });
 $("dlg").addEventListener("click", e => { if (e.target.id === "dlg") closeSheet() });
-document.addEventListener("keydown", e => { if (e.key === "Escape") { closeSheet(); $("evdlg").classList.remove("on") } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { closeSheet(); $("evdlg").classList.remove("on"); $("xdlg").classList.remove("on") } });
 new ResizeObserver(drawArc).observe($("arc"));
 
 function tick() {
   const pp = curPart().id; now = new Date();
-  if (ymd(now) !== today) { today = ymd(now); local = { patricio: { items: {} }, cynthia: { items: {} } }; syncPlan() }
+  if (ymd(now) !== today) { today = ymd(now); local = emptyLocal(); pvDate = null; syncPlan() }
   if (curPart().id !== pp && part === pp) part = curPart().id;
   render();
 }
