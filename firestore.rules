@@ -1,0 +1,17 @@
+rules_version = '2';
+// Solo entran las cuentas creadas a mano en Firebase Authentication
+// (el registro desde la app está desactivado en la consola).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+
+    match /events/{id}   { allow read, write: if signedIn(); }
+    match /dias/{id}     { allow read, write: if signedIn(); }
+    match /users/{id}    { allow read, write: if signedIn(); }
+    match /subs/{id}     { allow read, write: if signedIn(); }
+    match /tests/{id}    { allow create: if signedIn(); }
+    match /members/{uid} { allow read: if signedIn(); allow write: if signedIn() && request.auth.uid == uid; }
+    match /config/vapidPublic { allow read: if signedIn(); }
+    // /secret/** y /push_log/** quedan solo para el proceso de avisos (sin acceso desde la app)
+  }
+}

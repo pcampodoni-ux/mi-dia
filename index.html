@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mi día</title>
+<meta name="theme-color" content="#b9e4b4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Mi día">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="patricio">
+
+<!-- Ingreso -->
+<section id="login" class="login" hidden>
+  <div class="login-card">
+    <img src="icons/icon-192.png" alt="" width="72" height="72">
+    <h1>Mi día</h1>
+    <p>Rutinas, hábitos, trabajo y propósito de Patricio y Cynthia.</p>
+    <form id="login-form" autocomplete="on">
+      <label for="l-email">Email</label>
+      <input id="l-email" type="email" autocomplete="username" required>
+      <label for="l-pass">Contraseña</label>
+      <input id="l-pass" type="password" autocomplete="current-password" required>
+      <button type="submit" class="btn-main">Entrar</button>
+      <p class="err" id="l-err" role="alert"></p>
+    </form>
+  </div>
+</section>
+
+<!-- Primera vez: quién sos -->
+<section id="pick" class="login" hidden>
+  <div class="login-card">
+    <h1>¿Quién sos?</h1>
+    <p>Se elige una sola vez en esta cuenta.</p>
+    <button class="btn-main" data-me="patricio" style="background:#b9e4b4;color:#173a1c">Soy Patricio</button>
+    <button class="btn-main" data-me="cynthia" style="background:#f9c6d8;color:#4a1830">Soy Cynthia</button>
+  </div>
+</section>
+
+<div id="app" hidden>
+<header class="sky"><div class="in">
+  <div class="top">
+    <div class="who" role="group" aria-label="Ver la agenda de">
+      <button id="p-patricio" aria-pressed="true">Patricio</button>
+      <button id="p-cynthia" aria-pressed="false">Cynthia</button>
+    </div>
+    <span class="date" id="date"></span>
+  </div>
+  <div class="hero" id="hero">
+    <div>
+      <h1 id="title">Mañana</h1>
+      <p class="sub" id="sub">Cargando…</p>
+      <div class="bar" aria-hidden="true"><i id="prog"></i></div>
+    </div>
+    <div class="fig"><svg id="arc" role="img" aria-label="Posición del sol en el día"></svg></div>
+  </div>
+</div></header>
+
+<main class="wrap">
+  <!-- HOY -->
+  <section id="v-hoy" class="view">
+    <div id="bday"></div>
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="areas" id="areas" role="group" aria-label="Filtrar por área"></div>
+    <button class="alert" id="alert"></button>
+    <div class="sheet-list" id="list"><div class="empty">Cargando…</div></div>
+    <p class="note" id="viewing"></p>
+    <h2>Últimos 7 días</h2>
+    <div class="hist" id="hist"><p class="note">Todavía no hay registros.</p></div>
+  </section>
+
+  <!-- CALENDARIO -->
+  <section id="v-cal" class="view" hidden>
+    <div class="cal-top">
+      <h2>Calendario</h2>
+      <button class="btn-main sm" id="ev-new">+ Nuevo</button>
+    </div>
+    <div class="chips" id="owner-chips"></div>
+    <div id="cal-list"></div>
+  </section>
+
+  <!-- MES -->
+  <section id="v-mes" class="view" hidden>
+    <div id="m-body"></div>
+  </section>
+
+  <!-- AJUSTES -->
+  <section id="v-ajustes" class="view" hidden>
+    <h2>Notificaciones</h2>
+    <div class="card-box">
+      <p id="push-state" class="note"></p>
+      <button class="btn-main" id="push-on">Activar notificaciones en este iPhone</button>
+      <div class="set">
+        <label for="s-every">Preguntarme "¿lo hiciste?" cada</label>
+        <select id="s-every"><option value="0">Nunca</option><option value="1">1 hora</option><option value="2">2 horas</option><option value="3">3 horas</option><option value="4">4 horas</option></select>
+      </div>
+      <label class="tgl"><input type="checkbox" id="s-start"> Avisarme cuando empieza cada hábito</label>
+      <label class="tgl"><input type="checkbox" id="s-after"> Preguntarme al terminar cada hábito si lo hice</label>
+      <div class="set two">
+        <div><label for="s-qf">Silencio desde</label><input type="time" id="s-qf"></div>
+        <div><label for="s-qt">hasta</label><input type="time" id="s-qt"></div>
+      </div>
+      <button class="btn-sec" id="push-test">Enviarme una notificación de prueba</button>
+      <p class="note">Los avisos los manda un proceso que revisa cada 5 minutos, así que pueden llegar con unos minutos de demora.</p>
+    </div>
+    <h2>Cuenta</h2>
+    <div class="card-box">
+      <p id="acct" class="note"></p>
+      <button class="btn-sec" id="logout">Cerrar sesión</button>
+    </div>
+    <p class="note" id="ver"></p>
+  </section>
+</main>
+
+<nav class="tabbar" aria-label="Secciones">
+  <button data-view="hoy" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5"/></svg>Hoy</button>
+  <button data-view="cal"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Calendario</button>
+  <button data-view="mes"><svg viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>Mi mes</button>
+  <button data-view="ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></svg>Ajustes</button>
+</nav>
+</div>
+
+<!-- Hoja: marcar -->
+<div class="dlg" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+  <div class="card">
+    <h4 id="dlg-t"></h4>
+    <p id="dlg-p"></p>
+    <label for="dlg-time">¿A qué hora lo hiciste?</label>
+    <input type="time" id="dlg-time">
+    <div class="quick" id="quick"></div>
+    <div class="acts">
+      <button class="b-ok" id="b-ok">Lo hice</button>
+      <button class="b-no" id="b-no">No lo hice</button>
+      <button class="b-x" id="b-x">Borrar registro</button>
+      <button class="b-x" id="b-c">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Hoja: evento -->
+<div class="dlg" id="evdlg" role="dialog" aria-modal="true" aria-labelledby="ev-t">
+  <form class="card" id="ev-form">
+    <h4 id="ev-t">Nuevo</h4>
+    <label for="ev-title">Nombre</label>
+    <input id="ev-title" required maxlength="60" placeholder="Ej: Leer 15 minutos">
+    <label>De quién</label>
+    <div class="seg" id="ev-owner"></div>
+    <label>Área</label>
+    <div class="seg" id="ev-area"></div>
+    <label>Tipo</label>
+    <div class="seg" id="ev-kind"></div>
+    <div id="ev-days-wrap"><label>Días</label><div class="days" id="ev-days"></div></div>
+    <div id="ev-date-wrap" hidden><label for="ev-date">Fecha</label><input type="date" id="ev-date"></div>
+    <div id="ev-md-wrap" hidden><label for="ev-md">Fecha del cumpleaños</label><input type="date" id="ev-md"><p class="note">Se repite todos los años. Avisa ese día a la mañana.</p></div>
+    <div class="set two" id="ev-time-wrap">
+      <div><label for="ev-start">Desde</label><input type="time" id="ev-start"></div>
+      <div><label for="ev-end">Hasta</label><input type="time" id="ev-end"></div>
+    </div>
+    <div class="acts">
+      <button type="submit" class="b-ok">Guardar</button>
+      <button type="button" class="b-x" id="ev-cancel">Cancelar</button>
+      <button type="button" class="b-no wide" id="ev-del">Borrar este evento</button>
+    </div>
+  </form>
+</div>
+
+<div class="toast" id="toast" role="status"><span id="toast-t"></span><button id="toast-x">Ok</button></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
