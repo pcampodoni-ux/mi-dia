@@ -90,6 +90,7 @@ async function main() {
     await t.ref.delete();
   }
 
+  console.log("iPhones suscriptos:", PEOPLE.map(p => p + " " + subs.filter(x => x.person === p).length).join(", "));
   const newSent = {}; let ok = 0, fail = 0;
   for (const [p, key, payload] of out) {
     if (sent[key] || newSent[key]) continue;

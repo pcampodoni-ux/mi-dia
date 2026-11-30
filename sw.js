@@ -1,5 +1,5 @@
 // Mi día: service worker (avisos y uso sin conexión)
-const CACHE = "midia-v2";
+const CACHE = "midia-v3";
 const SHELL = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", e => {

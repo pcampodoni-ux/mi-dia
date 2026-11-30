@@ -29,6 +29,7 @@ h2{font:700 26px/1.1 "Barlow Condensed";margin:28px 0 10px}
 .login label,.card label,.set label{display:block;font-weight:600;margin:10px 0 6px}
 .login input,.card input,.set input,.set select{width:100%;min-height:48px;padding:10px 12px;border:2px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
 .btn-main{display:block;width:100%;margin-top:16px;border:0;border-radius:12px;min-height:52px;background:var(--ink);color:var(--bg);font-weight:600}
+.btn-main:disabled{opacity:.6}
 .btn-main.sm{display:inline-block;width:auto;margin:0;min-height:44px;padding:0 16px}
 .btn-sec{display:block;width:100%;margin-top:12px;border:1px solid var(--line);border-radius:12px;min-height:48px;background:var(--paper);font-weight:600}
 .err{color:var(--no);min-height:1.5em;margin:10px 0 0;font-size:15px}

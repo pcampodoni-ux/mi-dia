@@ -2,7 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, collection, doc, onSnapshot, setDoc, getDoc, deleteDoc, query, where, writeBatch, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-const VERSION = "1.1";
+const VERSION = "1.2";
 const firebaseConfig = {
   apiKey: "AIzaSyDTyaDNQMKexP7Durqq46aAreKKZ0m8viU",
   authDomain: "mi-dia-e0fa8.firebaseapp.com",
@@ -166,7 +166,7 @@ function render() {
   if (view === "hoy") renderHoy();
   else if (view === "cal") { $("title").textContent = "Calendario"; $("sub").textContent = `${events.length} eventos cargados`; $("prog").style.width = "0"; renderCal() }
   else if (view === "mes") renderMonth();
-  else { $("title").textContent = "Ajustes"; $("sub").textContent = PEOPLE[me]; $("prog").style.width = "0"; renderSettings() }
+  else { $("title").textContent = "Ajustes"; $("sub").textContent = PEOPLE[me]; $("prog").style.width = "0"; renderSettings(); if (swInfo === "comprobando…") checkSW() }
 }
 
 function renderHoy() {
@@ -452,19 +452,33 @@ async function seed() {
 /* ---------- ajustes y notificaciones ---------- */
 const isStandalone = () => window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
 const hasPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+let pushMsg = "", swInfo = "comprobando…";
+async function checkSW() {
+  try {
+    if (!("serviceWorker" in navigator)) { swInfo = "no disponible"; return }
+    const r = await navigator.serviceWorker.getRegistration();
+    swInfo = r ? (r.active ? "activo" : "instalándose") : "sin registrar";
+    if (r && r.pushManager) { const sub = await r.pushManager.getSubscription(); swInfo += sub ? " · suscripción ok" : " · sin suscripción" }
+  } catch (e) { swInfo = "error: " + e.message }
+  if (view === "ajustes") renderSettings();
+}
 function renderSettings() {
   const s = settings[me];
   $("s-every").value = String(s.every); $("s-start").checked = !!s.atStart; $("s-after").checked = !!s.askAfter;
   $("s-qf").value = s.quietFrom; $("s-qt").value = s.quietTo;
   const subbed = !!localStorage.getItem("midia-sub");
+  const perm = "Notification" in window ? Notification.permission : "no disponible";
   let msg;
-  if (!hasPush()) msg = isStandalone() ? "Este iPhone no soporta notificaciones web: hace falta iOS 16.4 o posterior." : "Para recibir notificaciones, primero agregá Mi día a la pantalla de inicio: en Safari tocá Compartir → Agregar a inicio, y abrila desde ese ícono.";
-  else if (Notification.permission === "denied") msg = "Las notificaciones están bloqueadas. Activalas en Configuración del iPhone → Notificaciones → Mi día.";
-  else if (!vapidKey) msg = "El servicio de avisos todavía no está listo. Se activa solo después de la primera corrida del proceso automático.";
+  if (!isStandalone()) msg = "Estás usando Mi día desde Safari. Para recibir notificaciones agregala a la pantalla de inicio (Compartir → Agregar a inicio) y abrila desde ese ícono.";
+  else if (!hasPush()) msg = "Este iPhone no soporta notificaciones web: hace falta iOS 16.4 o posterior (Configuración → General → Actualización de software).";
+  else if (perm === "denied") msg = "El iPhone tiene bloqueadas las notificaciones de Mi día. Para habilitarlas: Configuración del iPhone → Notificaciones → Mi día → activá \"Permitir notificaciones\". Después volvé acá y tocá el botón.";
+  else if (!vapidKey) msg = "El servicio de avisos todavía no está listo.";
   else msg = subbed ? "Este iPhone ya recibe notificaciones." : "Este iPhone todavía no recibe notificaciones.";
-  $("push-state").textContent = msg;
-  $("push-on").hidden = !(hasPush() && vapidKey && Notification.permission !== "denied");
-  $("push-on").textContent = subbed ? "Volver a activar en este iPhone" : "Activar notificaciones en este iPhone";
+  $("push-state").textContent = pushMsg || msg;
+  $("push-on").hidden = !(hasPush() && vapidKey);
+  $("push-on").disabled = pushBusy;
+  $("push-on").textContent = pushBusy ? "Activando…" : subbed ? "Volver a activar en este iPhone" : "Activar notificaciones en este iPhone";
+  $("diag").textContent = `Diagnóstico: app instalada ${isStandalone() ? "sí" : "no"} · permiso ${perm} · servicio ${swInfo} · clave ${vapidKey ? "ok" : "falta"} · v${VERSION}`;
 }
 let setTimer;
 function saveSettings() {
@@ -477,17 +491,27 @@ function saveSettings() {
 ["s-every", "s-start", "s-after", "s-qf", "s-qt"].forEach(id => $(id).addEventListener("change", saveSettings));
 function b64(s) { const p = "=".repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from([...r].map(c => c.charCodeAt(0))) }
 async function sha(s) { const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join("") }
+let pushBusy = false;
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what)), ms))]);
 $("push-on").onclick = async () => {
+  if (pushBusy) return;
+  pushBusy = true; pushMsg = "Pidiendo permiso…"; renderSettings();
   try {
-    const perm = await Notification.requestPermission();
-    if (perm !== "granted") { renderSettings(); return toast("No diste permiso para notificaciones.") }
-    const reg = await navigator.serviceWorker.ready;
+    let perm = Notification.permission;
+    if (perm !== "granted") perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error(perm === "denied" ? "El iPhone bloqueó el permiso. Habilitalo en Configuración → Notificaciones → Mi día." : "No se aceptó el permiso. Probá de nuevo y tocá \"Permitir\".");
+    pushMsg = "Conectando con el servicio de avisos…"; renderSettings();
+    let reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) reg = await navigator.serviceWorker.register("sw.js");
+    reg = await withTimeout(navigator.serviceWorker.ready, 15000, "El servicio interno de la app no arrancó. Cerrá la app del todo y volvé a abrirla.");
     let sub = await reg.pushManager.getSubscription();
-    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(vapidKey) });
+    if (!sub) sub = await withTimeout(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(vapidKey) }), 20000, "Apple no respondió a tiempo. Revisá la conexión y probá de nuevo.");
+    pushMsg = "Guardando…"; renderSettings();
     const j = sub.toJSON(), id = (await sha(j.endpoint)).slice(0, 40);
-    await setDoc(doc(db, "subs", id), { person: me, sub: j, ua: navigator.userAgent.slice(0, 160), createdAt: serverTimestamp() });
-    localStorage.setItem("midia-sub", id); renderSettings(); toast("Listo: este iPhone va a recibir avisos.");
-  } catch (err) { toast("No se pudieron activar: " + (err.code || err.message)) }
+    await withTimeout(setDoc(doc(db, "subs", id), { person: me, sub: j, ua: navigator.userAgent.slice(0, 160), createdAt: serverTimestamp() }), 15000, "No se pudo guardar en la base (sin conexión).");
+    localStorage.setItem("midia-sub", id); pushMsg = ""; toast("Listo: este iPhone va a recibir avisos.");
+  } catch (err) { pushMsg = "No se pudieron activar: " + (err.message || err.code || err) }
+  pushBusy = false; renderSettings(); checkSW();
 };
 $("push-test").onclick = async () => {
   try { await addDoc(collection(db, "tests"), { person: me, at: serverTimestamp() }); toast("Pedido enviado. La prueba llega en los próximos minutos.") } catch (err) { toast("No se pudo pedir: " + err.code) }
