@@ -107,4 +107,9 @@ async function main() {
   if (Object.keys(newSent).length) await db.doc(`push_log/${L.ymd}`).set({ sent: newSent }, { merge: true });
   console.log(`${L.ymd} ${pad(Math.floor(L.nm / 60))}:${pad(L.nm % 60)} · avisos: ${Object.keys(newSent).length} · envíos ok ${ok} · fallidos ${fail}`);
 }
-main().catch(e => { console.error(e); process.exit(1) });
+// Reintenta una vez si Google devuelve un error pasajero
+main().catch(async e => {
+  console.log("Primer intento falló (" + (e.details || e.message) + "). Reintento en 8 s.");
+  await new Promise(r => setTimeout(r, 8000));
+  return main();
+}).catch(e => { console.error(e); process.exit(1) });
