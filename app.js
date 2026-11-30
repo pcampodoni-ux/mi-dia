@@ -2,7 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, collection, doc, onSnapshot, setDoc, getDoc, deleteDoc, query, where, writeBatch, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-const VERSION = "1.2";
+const VERSION = "1.3";
 const firebaseConfig = {
   apiKey: "AIzaSyDTyaDNQMKexP7Durqq46aAreKKZ0m8viU",
   authDomain: "mi-dia-e0fa8.firebaseapp.com",
@@ -52,7 +52,7 @@ let local = emptyLocal();
 let daysReady = false;
 let settings = { patricio: { ...DEF_SET }, cynthia: { ...DEF_SET } };
 let vapidKey = null;
-let part = curPart().id, areaFilter = null, ownerFilter = "todos", mode = "lista", pvDate = null;
+let part = curPart().id, areaFilter = null, ownerFilter = "todos", mode = "lista", pvDate = null, calMode = "eventos", calRef = new Date(), calSel = null;
 let sel = null, editing = null, unsubs = [];
 const nowMin = () => now.getHours() * 60 + now.getMinutes();
 
@@ -349,6 +349,9 @@ function evWhen(e) {
 const ownerName = k => (OWNERS.find(o => o[0] === k) || ["", ""])[1];
 function renderCal() {
   $("owner-chips").innerHTML = [["todos", "Todos"], ...OWNERS].map(([k, n]) => `<button data-owner="${k}" aria-pressed="${ownerFilter === k}">${n}</button>`).join("");
+  document.querySelectorAll("#cal-mode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.cm === calMode));
+  $("cal-list").hidden = calMode !== "eventos"; $("ag").hidden = calMode === "eventos";
+  if (calMode !== "eventos") { if (eventsReady) renderAgenda(); return }
   if (!eventsReady) { $("cal-list").innerHTML = '<div class="empty">Cargando…</div>'; return }
   if (!events.length) { $("cal-list").innerHTML = `<div class="empty">Todavía no hay eventos.<br><button class="btn-main" id="seed">Cargar nuestra rutina actual</button></div>`; return }
   const evs = events.filter(e => ownerFilter === "todos" || e.owner === ownerFilter);
@@ -358,6 +361,72 @@ function renderCal() {
     const g = evs.filter(e => e.kind !== "anual" && e.area === a.id).sort((x, y) => (x.start || "").localeCompare(y.start || ""));
     return g.length ? `<div class="grp" style="--ac:${a.c}"><h3>${a.name}</h3>${g.map(item).join("")}</div>` : "";
   }).join("") + (bdays.length ? `<div class="grp" style="--ac:#e8a33d"><h3>Cumpleaños</h3>${bdays.map(item).join("")}</div>` : "");
+}
+
+/* ---------- agenda: semana, mes, trimestre ---------- */
+const agFilter = e => ownerFilter === "todos" || e.owner === ownerFilter || (ownerFilter !== "familia" && e.owner === "familia");
+const eventsOn = d => events.filter(e => agFilter(e) && occurs(e, d)).sort((a, b) => (a.kind === "anual" ? "" : a.start || "").localeCompare(b.kind === "anual" ? "" : b.start || ""));
+const monday = d => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return x };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x };
+const special = e => e.kind === "anual" || e.kind === "unico";
+function renderAgenda() {
+  if (calMode === "semana") renderWeek(); else if (calMode === "mes") renderMonthAg(); else renderQuarter();
+  renderAgDay();
+}
+function renderWeek() {
+  const m = monday(calRef), dd = [...Array(7)].map((_, i) => addDays(m, i)), e6 = dd[6];
+  $("ag-title").textContent = `${m.getDate()}/${m.getMonth() + 1} – ${e6.getDate()}/${e6.getMonth() + 1}`;
+  if (!calSel || !dd.some(d => ymd(d) === calSel)) calSel = dd.some(d => ymd(d) === today) ? today : ymd(m);
+  const timed = dd.map(d => eventsOn(d).filter(e => e.kind !== "anual" && e.start));
+  const all = timed.flat(), from = Math.min(5 * 60, ...all.map(e => Math.floor(mins(e.start) / 60) * 60)), to = Math.max(22 * 60, ...all.map(e => Math.ceil(mins(e.end || e.start) / 60) * 60 + 30));
+  const PX = .62, colW = "(100% - 32px)/7";
+  let hours = ""; for (let t = from; t <= to; t += 60) hours += `<div class="hr" style="top:${(t - from) * PX}px">${pad(t / 60)}</div>`;
+  const cols = dd.map((d, i) => `<div class="col" style="left:calc(32px + ${colW} * ${i})"></div>`).join("");
+  const blocks = timed.map((list, i) => lanes(list.map(e => ({ s: mins(e.start), e: e.end && mins(e.end) > mins(e.start) ? mins(e.end) : mins(e.start) + 30, ev: e }))).map(b => {
+    const top = (b.s - from) * PX, ht = Math.max(8, (b.e - b.s) * PX - 1), w = 1 / b.n, a = areaOf(b.ev.area);
+    return `<button class="b" data-edit="${esc(b.ev.id)}" title="${esc(b.ev.title)}" style="--ac:${a.c};top:${top}px;height:${ht}px;left:calc(32px + ${colW} * ${i} + ${colW} * ${b.lane * w} + 1px);width:calc(${colW} * ${w} - 2px)">${ht >= 18 ? `<span>${esc(b.ev.title.replace(/^[^\p{L}\p{N}]+/u, ""))}</span>` : ""}</button>`;
+  }).join("")).join("");
+  const nowL = dd.some(d => ymd(d) === today) && nowMin() >= from && nowMin() <= to ? `<div class="now" style="top:${(nowMin() - from) * PX}px;left:calc(32px + ${colW} * ${(now.getDay() + 6) % 7});width:calc(${colW})"></div>` : "";
+  $("ag-body").innerHTML = `<div class="wk pvr"><div class="hd"><span></span>${dd.map(d => `<button data-agd="${ymd(d)}" class="${ymd(d) === today ? "today" : ""}${ymd(d) === calSel ? " sel" : ""}">${DL[d.getDay()]}<b>${d.getDate()}</b></button>`).join("")}</div><div class="body" style="height:${(to - from) * PX + 6}px">${hours}${cols}${nowL}${blocks}</div></div>
+  <div class="legend">${AREAS.map(a => `<span><i style="background:${a.c}"></i>${a.name}</span>`).join("")}</div>`;
+}
+function renderMonthAg() {
+  const y = calRef.getFullYear(), mo = calRef.getMonth(), first = new Date(y, mo, 1, 12), start = monday(first), last = new Date(y, mo + 1, 0, 12);
+  $("ag-title").textContent = MESES[mo].replace(/^./, c => c.toUpperCase()) + " " + y;
+  if (!calSel || calSel.slice(0, 7) !== ymd(first).slice(0, 7)) calSel = today.slice(0, 7) === ymd(first).slice(0, 7) ? today : ymd(first);
+  const cells = [];
+  for (let d = start; d <= last || d.getDay() !== 1; d = addDays(d, 1)) {
+    const evs = eventsOn(d), timed = evs.filter(e => e.kind !== "anual" && e.start), sp = evs.filter(special);
+    const tot = {}; let sum = 0; timed.forEach(e => { const m = (e.end && mins(e.end) > mins(e.start) ? mins(e.end) : mins(e.start) + 30) - mins(e.start); tot[e.area] = (tot[e.area] || 0) + m; sum += m });
+    const bars = AREAS.filter(a => tot[a.id]).map(a => `<i style="width:${tot[a.id] / sum * 100}%;background:${a.c}"></i>`).join("");
+    cells.push(`<button data-agd="${ymd(d)}" class="${d.getMonth() !== mo ? "out" : ""}${ymd(d) === today ? " today" : ""}${ymd(d) === calSel ? " sel" : ""}"><b>${d.getDate()}</b><span class="bars">${bars}</span>${sp.length ? `<span class="ic">${sp.map(e => (e.kind === "anual" ? "🎂 " : "★ ") + esc(e.title)).join(" ")}</span>` : `<small>${timed.length || ""}</small>`}</button>`);
+  }
+  $("ag-body").innerHTML = `<div class="mg">${["L", "M", "M", "J", "V", "S", "D"].map(d => `<div class="h">${d}</div>`).join("")}${cells.join("")}</div>
+  <div class="legend">${AREAS.map(a => `<span><i style="background:${a.c}"></i>${a.name}</span>`).join("")}<span>🎂 cumpleaños</span><span>★ evento puntual</span></div>
+  <p class="note">La barra de cada día muestra cómo se reparte el tiempo planificado entre las 4 áreas.</p>`;
+}
+function renderQuarter() {
+  const y = calRef.getFullYear(), q = Math.floor(calRef.getMonth() / 3), m0 = q * 3;
+  $("ag-title").textContent = `${MESES[m0].slice(0, 3)}–${MESES[m0 + 2].slice(0, 3)} ${y}`.replace(/^./, c => c.toUpperCase());
+  const qs = ymd(new Date(y, m0, 1, 12)), qe = ymd(new Date(y, m0 + 3, 0, 12));
+  if (!calSel || calSel < qs || calSel > qe) calSel = today >= qs && today <= qe ? today : qs;
+  const keys = [];
+  const months = [0, 1, 2].map(k => {
+    const mo = m0 + k, f = new Date(y, mo, 1, 12), n = new Date(y, mo + 1, 0).getDate(), lead = (f.getDay() + 6) % 7;
+    let g = ["L", "M", "M", "J", "V", "S", "D"].map(d => `<span>${d}</span>`).join("") + "<span></span>".repeat(lead);
+    for (let i = 1; i <= n; i++) {
+      const d = new Date(y, mo, i, 12), sp = eventsOn(d).filter(special);
+      sp.forEach(e => keys.push({ d, e }));
+      g += `<button data-agd="${ymd(d)}" class="${sp.length ? "sp" : ""}${ymd(d) === today ? " today" : ""}${ymd(d) === calSel ? " sel" : ""}">${i}</button>`;
+    }
+    return `<div class="qm"><h4>${MESES[mo]}</h4><div class="g">${g}</div></div>`;
+  });
+  $("ag-body").innerHTML = `<div class="qt">${months.join("")}</div>
+  <div class="keys"><h2>Fechas clave del trimestre</h2>${keys.length ? keys.map(({ d, e }) => `<button class="k" data-edit="${esc(e.id)}"><span class="d">${DAYS[d.getDay()].slice(0, 3)} ${d.getDate()}/${d.getMonth() + 1}</span><span><b>${e.kind === "anual" ? "🎂 " : "★ "}${esc(e.title)}</b></span><span class="own ${esc(e.owner)}">${esc(ownerName(e.owner))}</span></button>`).join("") : '<p class="note">No hay cumpleaños ni eventos puntuales cargados en este trimestre. Agregalos con "+ Nuevo" eligiendo "Una vez" o "Cumpleaños".</p>'}</div>`;
+}
+function renderAgDay() {
+  const d = new Date(calSel + "T12:00:00"), evs = eventsOn(d);
+  $("ag-day").innerHTML = `<div class="dayl"><h3>${(DAYS[d.getDay()] + " " + d.getDate() + " de " + MESES[d.getMonth()]).replace(/^./, c => c.toUpperCase())}</h3>${evs.length ? evs.map(e => `<button class="ev" data-edit="${esc(e.id)}"><span class="tm">${e.kind === "anual" ? "🎂" : esc(e.start || "")}</span><span><b>${esc(e.title)}</b><span class="tag" style="--ac:${areaOf(e.area).c}">${areaOf(e.area).name}${e.end ? " · hasta " + esc(e.end) : ""}</span></span><span class="own ${esc(e.owner)}">${esc(ownerName(e.owner))}</span></button>`).join("") : '<p class="note">Nada agendado este día.</p>'}</div>`;
 }
 
 function segHTML(id, opts, cur) { $(id).innerHTML = opts.map(([k, n, c]) => `<button type="button" data-v="${k}" aria-pressed="${k === cur}"${c ? ` style="--ac:${c}"` : ""}>${n}</button>`).join("") }
@@ -580,6 +649,9 @@ document.addEventListener("click", e => {
   else if (b.dataset.area) { areaFilter = areaFilter === b.dataset.area ? null : b.dataset.area; render() }
   else if (b.dataset.q) $("dlg-time").value = b.dataset.q;
   else if (b.dataset.owner) { ownerFilter = b.dataset.owner; renderCal() }
+  else if (b.dataset.cm) { calMode = b.dataset.cm; calRef = new Date(); calSel = null; renderCal() }
+  else if (b.dataset.agd) { calSel = b.dataset.agd; renderAgenda() }
+  else if (b.id === "ag-prev" || b.id === "ag-next") { const k = b.id === "ag-prev" ? -1 : 1, r = new Date(calRef); if (calMode === "semana") r.setDate(r.getDate() + 7 * k); else { r.setDate(1); r.setMonth(r.getMonth() + (calMode === "mes" ? 1 : 3) * k) } calRef = r; calSel = null; renderAgenda() }
   else if (b.dataset.edit) openEvent(events.find(x => x.id === b.dataset.edit));
   else if (b.dataset.view) go(b.dataset.view);
   else if (b.id === "seed") seed();

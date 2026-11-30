@@ -96,8 +96,19 @@
       <h2>Calendario</h2>
       <button class="btn-main sm" id="ev-new">+ Nuevo</button>
     </div>
+    <div class="seg calmode" id="cal-mode" role="group" aria-label="Vista del calendario">
+      <button type="button" data-cm="eventos" aria-pressed="true">Eventos</button>
+      <button type="button" data-cm="semana" aria-pressed="false">Semana</button>
+      <button type="button" data-cm="mes" aria-pressed="false">Mes</button>
+      <button type="button" data-cm="trim" aria-pressed="false">Trimestre</button>
+    </div>
     <div class="chips" id="owner-chips"></div>
     <div id="cal-list"></div>
+    <div id="ag" hidden>
+      <div class="pvr-nav"><button id="ag-prev" aria-label="Anterior">‹</button><b id="ag-title"></b><button id="ag-next" aria-label="Siguiente">›</button></div>
+      <div id="ag-body"></div>
+      <div id="ag-day"></div>
+    </div>
   </section>
 
   <!-- MES -->
